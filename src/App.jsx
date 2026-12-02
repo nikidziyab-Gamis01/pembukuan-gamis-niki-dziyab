@@ -25,6 +25,7 @@ import {
   ChevronUp,
   Users,
   PieChart,
+  Pencil,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -945,13 +946,14 @@ function Stat({ label, value, color }) {
   );
 }
 
-// ---------- Produk & Stok ----------
+// ---------- Produk & Stok (Dengan Fitur Edit SKU & HPP) ----------
 function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
   const [q, setQ] = useState("");
   const safeData = normalizeData(data || {});
   const products = safeData.products || [];
   const mc = safeData.masterCode || EMPTY_MASTER;
   const [form, setForm] = useState({ vendor: "", jenis: "", brand: "", bahan: "", warna: "", ukuran: "", nama: "", hpp: "", stokAwal: "" });
+  const [editingKode, setEditingKode] = useState(null); // Menyimpan kode SKU lama saat mode edit aktif
 
   const codeOf = (list, name) => (Array.isArray(list) ? (list.find((x) => x.name === name) || {}).code : "") || "";
   const previewKode = useMemo(() => {
@@ -961,12 +963,68 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
     return "";
   }, [form, mc]);
 
-  const addProduk = () => {
+  // Fungsi memindahkan data produk ke form atas saat ikon pensil diklik
+  const startEdit = (p) => {
+    setEditingKode(p.kode);
+    setForm({
+      vendor: p.vendor || "",
+      jenis: p.jenis || "",
+      brand: p.brand || "",
+      bahan: p.bahan || "",
+      warna: p.warna || "",
+      ukuran: p.ukuran || "",
+      nama: p.nama || "",
+      hpp: p.hpp || "",
+      stokAwal: "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEdit = () => {
+    setEditingKode(null);
+    setForm({ vendor: "", jenis: "", brand: "", bahan: "", warna: "", ukuran: "", nama: "", hpp: "", stokAwal: "" });
+  };
+
+  const saveProduk = () => {
     if (!previewKode) { flash("Lengkapi vendor, jenis, brand, bahan, warna, dan ukuran dulu"); return; }
-    if (products.some((p) => p.kode === previewKode)) { flash("Kode barang sudah terdaftar"); return; }
     if (!form.hpp || Number(form.hpp) <= 0) { flash("Wajib mengisi Harga HPP sebagai nilai modal master!"); return; }
 
     const nama = form.nama.trim() || `${form.brand} ${form.jenis} ${form.warna} ${form.ukuran}`.toUpperCase();
+
+    // --- JIKA SEDANG MODE EDIT ---
+    if (editingKode) {
+      if (previewKode !== editingKode && products.some((p) => p.kode === previewKode)) {
+        flash("Kode SKU baru bentrok dengan produk lain yang sudah ada!");
+        return;
+      }
+
+      // Perbarui data di daftar produk
+      const updatedProducts = products.map((p) =>
+        p.kode === editingKode
+          ? { kode: previewKode, nama, jenis: form.jenis, brand: form.brand, bahan: form.bahan, warna: form.warna, ukuran: form.ukuran, vendor: form.vendor, hpp: Number(form.hpp) }
+          : p
+      );
+
+      // Otomatis perbarui Kode SKU di riwayat transaksi jika kodenya ikut diubah
+      const swapCode = (arr) => (arr || []).map((item) => (item.kode === editingKode ? { ...item, kode: previewKode } : item));
+
+      save({
+        ...safeData,
+        products: updatedProducts,
+        masuk: swapCode(safeData.masuk),
+        keluar: swapCode(safeData.keluar),
+        retur: swapCode(safeData.retur),
+        reject: swapCode(safeData.reject),
+      });
+
+      cancelEdit();
+      flash(`Produk ${previewKode} berhasil diperbarui!`);
+      return;
+    }
+
+    // --- JIKA MODE TAMBAH BARU ---
+    if (products.some((p) => p.kode === previewKode)) { flash("Kode barang sudah terdaftar"); return; }
+
     const next = { ...safeData, products: [...products, { kode: previewKode, nama, jenis: form.jenis, brand: form.brand, bahan: form.bahan, warna: form.warna, ukuran: form.ukuran, vendor: form.vendor, hpp: Number(form.hpp) }] };
     
     if (Number(form.stokAwal) > 0) {
@@ -990,9 +1048,13 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
     if (!kataKunci) return true;
     return String(p.kode || "").toLowerCase().includes(kataKunci) || String(p.nama || "").toLowerCase().includes(kataKunci) || String(p.warna || "").toLowerCase().includes(kataKunci);
   });
+
   return (
     <div>
-      <SectionCard title="Tambah Ragam Produk & Harga HPP" subtitle="Kode SKU dikonstruksi otomatis berdasarkan kriteria master code terpilih">
+      <SectionCard
+        title={editingKode ? `✏️ Edit Produk: ${editingKode}` : "Tambah Ragam Produk & Harga HPP"}
+        subtitle={editingKode ? "Ubah parameter, nama, atau HPP lalu klik Simpan Perubahan. Riwayat transaksi otomatis mengikuti kode baru." : "Kode SKU dikonstruksi otomatis berdasarkan kriteria master code terpilih"}
+      >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px,1fr))", gap: 10 }}>
           <Field label="Vendor Konveksi">
             <select className="gm-select" value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>
@@ -1031,18 +1093,27 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
             </select>
           </Field>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr auto", gap: 10, marginTop: 10, alignItems: "end" }}>
+
+        <div style={{ display: "grid", gridTemplateColumns: editingKode ? "1.5fr 1fr auto auto" : "1.5fr 1fr 1fr auto", gap: 10, marginTop: 10, alignItems: "end" }}>
           <Field label="Nama Deskripsi Unit (Otomatis jika kosong)">
             <input className="gm-input" value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} placeholder="Nama barang lengkap" />
           </Field>
           <Field label="Harga HPP Master Modal (Rp)">
             <input className="gm-input" type="number" value={form.hpp} onChange={(e) => setForm({ ...form, hpp: e.target.value })} placeholder="0" />
           </Field>
-          <Field label="Kuantitas Awal">
-            <input className="gm-input" type="number" min="0" value={form.stokAwal} onChange={(e) => setForm({ ...form, stokAwal: e.target.value })} placeholder="0" />
-          </Field>
-          <button className="gm-btn" onClick={addProduk}><Plus size={15} /> Daftarkan SKU</button>
+          {!editingKode && (
+            <Field label="Kuantitas Awal">
+              <input className="gm-input" type="number" min="0" value={form.stokAwal} onChange={(e) => setForm({ ...form, stokAwal: e.target.value })} placeholder="0" />
+            </Field>
+          )}
+          <button className="gm-btn" style={{ background: editingKode ? C.success : C.primary }} onClick={saveProduk}>
+            {editingKode ? <><Save size={15} /> Simpan Perubahan</> : <><Plus size={15} /> Daftarkan SKU</>}
+          </button>
+          {editingKode && (
+            <button className="gm-btn gm-btn-ghost" onClick={cancelEdit}>Batal</button>
+          )}
         </div>
+
         {previewKode && (
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.muted }}>
             Kode SKU Terbentuk: <span style={{ fontWeight: 700, color: C.primary, fontFamily: "monospace", fontSize: 13.5 }}>{previewKode}</span>
@@ -1050,7 +1121,7 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
         )}
       </SectionCard>
 
-      <SectionCard title="Daftar Manajemen Inventaris Stok & Nilai HPP" right={
+            <SectionCard title="Daftar Manajemen Inventaris Stok & Nilai HPP" right={
         <div style={{ position: "relative", width: 220 }}>
           <Search size={14} style={{ position: "absolute", left: 9, top: 10, color: C.muted }} />
           <input className="gm-input" style={{ paddingLeft: 28 }} placeholder="Cari kode / nama / warna" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -1069,7 +1140,7 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
                 const s = stockMap[p.kode] || { masuk: 0, keluar: 0, returOk: 0, reject: 0 };
                 const akhir = stokAkhir(p.kode);
                 return (
-                  <tr key={p.kode}>
+                  <tr key={p.kode} style={{ background: editingKode === p.kode ? C.accentSoft : "transparent" }}>
                     <td style={{ fontFamily: "monospace", fontWeight: 700, color: C.primary }}>{p.kode}</td>
                     <td style={{ whiteSpace: "normal" }}>{p.nama}</td>
                     <td>{p.warna}</td>
@@ -1078,7 +1149,14 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
                     <td>{fmt(s.masuk)}</td>
                     <td>{fmt(s.keluar)}</td>
                     <td style={{ fontWeight: 700, color: akhir <= 10 ? C.danger : C.success }}>{fmt(akhir)} Pcs</td>
-                    <td><DeleteBtn onClick={() => removeProduk(p.kode)} /></td>
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        <button onClick={() => startEdit(p)} title="Edit Produk" style={{ background: "transparent", border: "none", cursor: "pointer", color: C.primary, padding: 4 }}>
+                          <Pencil size={14} />
+                        </button>
+                        <DeleteBtn onClick={() => removeProduk(p.kode)} />
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -1089,6 +1167,7 @@ function ProdukTab({ data, save, stockMap, stokAkhir, flash }) {
     </div>
   );
 }
+
 // ---------- Barang Masuk ----------
 function MasukTab({ data, save, flash }) {
   const safeData = normalizeData(data || {});
