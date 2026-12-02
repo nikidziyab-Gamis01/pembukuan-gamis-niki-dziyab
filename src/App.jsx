@@ -326,13 +326,18 @@ export default function GamisInventoryApp() {
     try { await signOut(auth); } catch (e) { console.error(e); }
   };
 
-  // ----- KODE PENGGANTI MULTI-ACCOUNT DATABASE (FINAL) -----
+  // ----- KODE PENGGANTI MULTI-ACCOUNT DATABASE (3 AKUN TERPISAH) -----
+  const getDocumentTarget = (emailStr) => {
+    const cleanEmail = String(emailStr || "").toLowerCase().trim();
+    if (cleanEmail === "nikidziyab@gmail.com") return "data_utama";
+    if (cleanEmail === "nikimerchantstore@gmail.com") return "data_nikimerchantstore";
+    return "data_utama_teman"; // Tetap menjaga jalur akun syahrulaidin
+  };
+
   useEffect(() => {
     if (!user) return;
 
-    // Otomatis membagi target dokumen berdasarkan email login
-    const userEmail = user.email.toLowerCase();
-    const documentTarget = userEmail === "nikidziyab@gmail.com" ? "data_utama" : "data_utama_teman";
+    const documentTarget = getDocumentTarget(user.email);
 
     const unsubscribe = onSnapshot(doc(db, "pembukuan_gamis", documentTarget), (snapshot) => {
       if (snapshot.exists()) {
@@ -352,8 +357,7 @@ export default function GamisInventoryApp() {
     const normalized = normalizeData(nextData);
     setData(normalized);
 
-    const userEmail = user.email.toLowerCase();
-    const documentTarget = userEmail === "nikidziyab@gmail.com" ? "data_utama" : "data_utama_teman";
+    const documentTarget = getDocumentTarget(user.email);
 
     try {
       const docRef = doc(db, "pembukuan_gamis", documentTarget);
@@ -387,7 +391,8 @@ export default function GamisInventoryApp() {
   const saveAsFile = () => {
     try {
       const payload = JSON.stringify(normalizeData(data), null, 2);
-      downloadBlob(payload, `pembukuan-gamis-backup-${todayStr()}.json`, "application/json");
+      const emailPrefix = String(user?.email || "backup").split("@")[0];
+      downloadBlob(payload, `pembukuan-${emailPrefix}-backup-${todayStr()}.json`, "application/json");
       flash("File backup berhasil diunduh");
     } catch (e) {
       flash("Gagal menyimpan file cadangan");
@@ -407,8 +412,18 @@ export default function GamisInventoryApp() {
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed.products || !parsed.masterCode) throw new Error("format tidak dikenali");
+        
+        // Pengaman ekstra agar tidak salah timpa akun lagi
+        const yakinTimpa = window.confirm(
+          `⚠️ PERINGATAN IMPOR DATA ⚠️\n\nAnda sedang login menggunakan akun:\n👉 ${user?.email}\n\nData pada akun ini akan DIGANTI TOTAL dengan isi file:\n📄 ${file.name}\n\nApakah Anda yakin sudah benar akunnya?`
+        );
+        if (!yakinTimpa) {
+          flash("Impor data dibatalkan");
+          return;
+        }
+
         save(parsed);
-        flash("Data berhasil dimuat dari file");
+        flash("Data berhasil dimuat ke akun " + user?.email);
       } catch (err) {
         flash("Gagal membaca file — pastikan file cadangan yang benar");
       }
